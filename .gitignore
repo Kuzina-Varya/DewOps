@@ -25,3 +25,7 @@ infra/ansible/inventories/lab/
 __pycache__/
 
 !.env.example
+# Cloudflare local secrets and cache
+.dev.vars
+.dev.vars.*
+.wrangler/
