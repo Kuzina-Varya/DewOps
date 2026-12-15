@@ -1,5 +1,181 @@
 # Лабораторная работа 3: Ubuntu, Ansible и Redis Streams
 
+## Запуск
+
+Выполняйте шаги по очереди. Следующую команду вводите после завершения предыдущей.
+
+### 1) Запустить Multipass
+
+Откройте «Пуск», найдите **PowerShell**, нажмите правой кнопкой →
+**«Запуск от имени администратора»**. Вставьте команду и нажмите Enter:
+
+```powershell
+Start-Service Multipass
+```
+
+Это запускает службу Multipass. Открывать окно приложения Multipass или VirtualBox
+для запуска лабораторной не требуется. Если команда завершилась без текста ошибки,
+переходите дальше.
+
+### 2) Открыть терминал Ubuntu
+
+В том же PowerShell выполните:
+
+```powershell
+wsl -d Ubuntu-24.04
+```
+
+После этого приглашение будет примерно `drvarvar@DESKTOP-...:~$`.
+Теперь вы в Ubuntu. **Все следующие команды вводите здесь.**
+Входить в Ubuntu от имени администратора не нужно: Ansible сам выполнит настройку
+виртуальной машины с нужными правами.
+
+### 3) Перейти в папку проекта
+
+В терминале Ubuntu выполните:
+
+```sh
+cd ~/DewOps
+```
+
+### 4) Настроить подключение к виртуальной машине
+
+Вставьте в Ubuntu эти две строки:
+
+```sh
+export WSL_WINDOWS_RELAY=1
+export VM_IP=10.97.0.253
+```
+
+Первая включает подключение через Windows для работы с VPN. Вторая задаёт
+резервный IP виртуальной машины. `10.97.0.253` — адрес при последней успешной
+проверке; если адрес вашей VM изменился, замените его. Когда Multipass сообщает
+актуальный адрес, программа использует его автоматически.
+
+Эти две строки нужно повторять при открытии нового терминала Ubuntu.
+
+### 5) Установить зависимости проекта
+
+В Ubuntu выполните:
+
+```sh
+make setup
+```
+
+Команда подготовит Ansible и его зависимости. Вручную активировать виртуальное
+окружение Python не нужно.
+
+### 6) Создать и настроить виртуальную машину
+
+В Ubuntu выполните:
+
+```sh
+make provision
+```
+
+Команда создаст Ubuntu VM, установит Docker и настроит приложение.
+Если VM уже существует, проверит и применит её настройки.
+Дождитесь окончания: в итогах Ansible должны быть `failed=0` и `unreachable=0`.
+
+### 7) Развернуть приложение
+
+В Ubuntu выполните:
+
+```sh
+make deploy
+```
+
+Команда применит исходники и конфигурацию скрапера, Redis и Nginx.
+После успешного завершения можно отправлять задания.
+
+### 8) Запустить сбор цитат и проверить результат
+
+В Ubuntu выполните:
+
+```sh
+make run verify URL=https://quotes.toscrape.com/scroll
+```
+
+Команда отправит одно задание, дождётся JSON и проверит, что он непустой,
+валидный, доступен через Nginx, а задание обработано в очереди.
+`run` отправляет задание, `verify` проверяет его результат.
+
+### 9) Открыть полученный JSON в браузере
+
+В выводе предыдущей команды найдите строку `Job:` и скопируйте идентификатор.
+В адресную строку браузера вставьте:
+
+```text
+http://10.97.0.253/results/<job_id>.json
+```
+
+Вместо `<job_id>` вставьте идентификатор без угловых скобок.
+Если IP виртуальной машины изменился, замените и его. На странице должен
+открыться массив цитат с полями `text`, `author` и `tags`.
+
+## Как запустить ещё раз
+
+Если VM и приложение уже работают, в новом терминале Ubuntu достаточно:
+
+```sh
+cd ~/DewOps
+export WSL_WINDOWS_RELAY=1
+export VM_IP=10.97.0.253
+make run verify URL=https://quotes.toscrape.com/scroll
+```
+
+Эта комбинация создаст новое задание и новый JSON. Если VM ещё нужно запустить
+или настроить, выполните полный порядок из раздела «Запуск».
+
+## Как проверить лабораторную перед защитой
+
+После успешного запуска, в том же терминале Ubuntu, выполните по очереди:
+
+1. Проверить код, YAML, Ansible, Compose и unit-тесты:
+
+   ```sh
+   make ci
+   ```
+
+   Для этой проверки в Ubuntu нужны Node.js 22+ и Docker Compose.
+
+2. Проверить восстановление после падения скрапера и повторную доставку задания:
+
+   ```sh
+   make fault-test
+   ```
+
+3. Проверить, что повторная настройка ничего не меняет:
+
+   ```sh
+   make idempotence
+   ```
+
+   Ожидается `changed=0`, `failed=0`, `unreachable=0`.
+
+Не запускайте эти проверки одновременно и не добавляйте `-j` к Make-командам.
+
+## Как удалить лабораторную
+
+**Выполняйте только когда VM и сохранённые JSON больше не нужны.**
+В терминале Ubuntu из папки `~/DewOps`:
+
+```sh
+make destroy
+```
+
+Удалятся VM, результаты скрапера, Redis и локальная папка `.lab/` с ключами и логами.
+Чтобы проверить, что повторное удаление не вызывает ошибку, выполните ещё раз:
+
+```sh
+make destroy
+```
+
+После удаления окружение можно создать заново по шагам раздела «Запуск».
+Если хотите оставить результат для показа преподавателю, удаление пропустите.
+
+## Как устроен проект
+
 Скрапер из предыдущих работ собирает цитаты через Playwright. Multipass создаёт
 одну VM Ubuntu 24.04 (2 CPU, 4 ГБ RAM, диск 20 ГБ). Cloud-init делает только
 bootstrap: временный пользователь `ubuntu`, SSH-ключ, sudo и Python. Дальнейшая
@@ -56,15 +232,8 @@ Docker-сети используют `172.30.88.0/24` и `172.30.89.0/24`, чт�
 путь переменной `MULTIPASS`. Cloud-init передаётся в stdin `multipass.exe`, поэтому
 Windows-сервису не требуется читать Linux-путь или UNC-путь из WSL.
 
-Если VPN пропускает соединение Windows → VM, но блокирует WSL → VM, включите
-транспорт через Windows, сохраняя VPN подключённым:
-
-```sh
-export WSL_WINDOWS_RELAY=1
-make provision
-make run verify
-make fault-test
-```
+Транспорт через Windows включается переменной `WSL_WINDOWS_RELAY=1`, как показано
+в разделе «Запуск» выше.
 
 `make setup` автоматически компилирует небольшой TCP relay из
 `tools/windows-tcp-relay.cs` штатным компилятором .NET Framework на Windows.
@@ -78,31 +247,14 @@ Nginx на VM; туннель закрывается после проверки
 его проверка готовности использует временного `ubuntu`, вход которого Ansible
 намеренно запрещает. Для такой VM передайте её текущий адрес:
 
-```sh
-export VM_IP=10.97.0.253  # пример; используйте адрес именно своей VM
-make provision
-make run verify
-```
+Используйте резервный адрес из раздела «Запуск» выше.
 
 Адрес используется только когда Multipass не публикует IPv4. Скрипт сначала
 проверяет реальный вход под `admin` с закреплённым host key и только после успеха
 продолжает Ansible. При неудаче он не переключается на bootstrap-вход. SSH policy
 не ослабляется. Для новой VM приоритет имеет адрес, опубликованный Multipass.
 
-## Запуск: только Makefile
-
-```sh
-make setup
-make provision
-make provision                  # повторно: changed=0 failed=0 unreachable=0
-make deploy                     # применить новые исходники/конфигурацию
-make deploy                     # без изменений: changed=0
-make run URL=https://quotes.toscrape.com/scroll
-make verify
-make fault-test
-make destroy
-make destroy                    # безопасный повтор
-```
+## Подробности выполнения Make-команд
 
 `make setup` создаёт `.lab/venv`, устанавливает закреплённые control dependencies
 и collections из `infra/ansible/requirements.yml`. Пакеты приложения и Docker
@@ -163,28 +315,7 @@ VM без соответствующего локального ownership marker
 Тестовый gate — файл внутри VM; он не включается полями задания и не доступен
 через HTTP. Результаты теста и Ansible recap видны в `.lab/logs/fault-test.log`.
 
-## Все Make targets
-
-| Target | Назначение |
-| --- | --- |
-| `setup` | POSIX venv и Ansible collections |
-| `provision` | Multipass + cloud-init bootstrap + полный site playbook |
-| `deploy` | Роль scraper: исходники, Compose и handlers |
-| `run` | Один новый UUID и одно сообщение XADD |
-| `verify` | Системные проверки и конкретный JSON через HTTP |
-| `fault-test` | SIGKILL до XACK, reclaim и повторная доставка |
-| `destroy` | Удаление VM, `.lab/` и inventory; повторяемый |
-| `ci` | YAML, ansible-lint, syntax-check с example inventory, Compose config, unit tests |
-| `install` | npm ci на control node для unit tests |
-| `test` | Node.js unit tests после install |
-| `check-node` | Проверка Node.js 22+ на POSIX control node перед npm |
-| `lint` | setup, yamllint и ansible-lint |
-| `syntax` | setup, syntax-check всех playbook-ов, компиляция Python |
-| `compose-check` | docker compose config без запуска контейнеров |
-| `idempotence` | Повторный provision и deploy с автоматической проверкой changed=0 |
-| `ci-vm-host` | Установка Multipass через snap на Ubuntu CI host с KVM |
-| `ci-vm` | provision, idempotence, run, verify и fault-test на реальной VM |
-| `recreate-test` | destroy, создание новой VM, run и verify |
+## CI
 
 GitHub Actions вызывает `make ci`, устанавливает collections из requirements.yml,
 использует `hosts.example.yml` для syntax-check. Отдельный job на Ubuntu control
