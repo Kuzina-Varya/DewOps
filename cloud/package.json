@@ -10,13 +10,20 @@
     "api:dev": "wrangler dev --config api/wrangler.jsonc",
     "api:deploy": "wrangler deploy --config api/wrangler.jsonc",
     "api:logs": "wrangler tail --config api/wrangler.jsonc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "queue:setup": "node scripts/setup-queue.mjs",
+    "worker:dev": "wrangler dev --config worker/wrangler.jsonc --port 8788",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc",
+    "worker:logs": "wrangler tail --config worker/wrangler.jsonc",
+    "queue:check": "node scripts/check-queue.mjs",
+    "queue:logs": "node scripts/queue-logs.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
+    "@upstash/qstash": "^2.13.0",
     "dotenv": "^18.0.10",
     "hono": "^5.0.3"
   },
