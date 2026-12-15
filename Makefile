@@ -2,8 +2,9 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := setup
 PYTHON ?= python3
 VM_NAME ?= quotes-lab3
+VM_IP ?=
 URL ?= https://quotes.toscrape.com/scroll
-export VM_NAME URL
+export VM_NAME VM_IP URL
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 export ANSIBLE_COLLECTIONS_PATH := $(CURDIR)/.lab/collections
 export ANSIBLE_HOST_KEY_CHECKING := True
@@ -41,6 +42,7 @@ install: check-node
 
 test: check-node
 	npm test
+	$(PYTHON) -m unittest discover -s test -p '*_test.py'
 
 lint: setup
 	$(VENV)/yamllint .

@@ -96,13 +96,24 @@ def key_material():
     return Path(f"{KEY}.pub").read_text().strip()
 
 
+def vm_address(instance):
+    addresses = [ip for ip in instance.get("ipv4", []) if not ipaddress.ip_address(ip).is_loopback]
+    if addresses:
+        return addresses[0]
+    fallback = os.environ.get("VM_IP", "")
+    try:
+        address = ipaddress.IPv4Address(fallback)
+    except ipaddress.AddressValueError:
+        raise RuntimeError("Multipass has no VM IPv4 address; set VM_IP to the existing VM address for verified admin SSH") from None
+    if address.is_loopback or address.is_multicast or address.is_unspecified:
+        raise RuntimeError("VM_IP must be a non-loopback unicast IPv4 address")
+    return str(address)
+
+
 def refresh_inventory(instance):
     if not KNOWN.exists() or not KEY.exists():
         raise RuntimeError("Pinned SSH identity is missing; run make provision first")
-    addresses = [ip for ip in instance.get("ipv4", []) if not ipaddress.ip_address(ip).is_loopback]
-    if not addresses:
-        raise RuntimeError("VM has no IPv4 address reachable from the control node")
-    address = addresses[0]
+    address = vm_address(instance)
     options = ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={KNOWN}",
                "-o", f"HostKeyAlias={ALIAS}", "-o", "IdentitiesOnly=yes"]
     if os.environ.get("WSL_WINDOWS_RELAY") == "1":
@@ -110,6 +121,10 @@ def refresh_inventory(instance):
     probe = subprocess.run(["ssh", "-F", "/dev/null", "-i", str(KEY), *options,
                             "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"admin@{address}", "true"],
                            capture_output=True, text=True, timeout=15)
+    if (instance["state"] != "Running" or not instance.get("ipv4")) and probe.returncode != 0:
+        raise RuntimeError(f"Cannot verify admin SSH at {address}; refusing to use an unready or untrusted VM")
+    if instance["state"] != "Running":
+        print(f"Multipass reports {instance['state']}; pinned admin SSH at {address} is working", flush=True)
     login = "admin" if probe.returncode == 0 else "ubuntu"
     common = shlex.join(options)
     # JSON is a YAML subset and avoids quoting bugs in paths and key material.
@@ -145,7 +160,14 @@ def provision():
         KNOWN.chmod(0o600)
         instance = current_instance()
     elif instance["state"] == "Stopped":
-        execute([*mp(), "start", VM], timeout=300)
+        # Multipass waits for its own ubuntu SSH account, intentionally disabled by Ansible.
+        # With an explicit fallback IP, let pinned admin SSH prove readiness instead.
+        start_timeout = 15 if os.environ.get("VM_IP") else 240
+        try:
+            execute([*mp(), "start", VM, "--timeout", str(start_timeout)], timeout=start_timeout + 30)
+        except subprocess.CalledProcessError:
+            if not os.environ.get("VM_IP"):
+                raise
         instance = current_instance()
     if not KNOWN.exists() or not KEY.exists():
         raise RuntimeError("Pinned SSH identity is missing; destroy and recreate this lab, do not disable host checking")
@@ -275,8 +297,8 @@ def main():
     command = sys.argv[1]
     if command in ("deploy", "run", "verify", "fault-test"):
         instance = current_instance()
-        if not instance or instance["state"] != "Running":
-            raise RuntimeError("The lab VM is not running; run make provision first")
+        if not instance or instance["state"] == "Deleted":
+            raise RuntimeError("The lab VM is missing or deleted; run make provision first")
         refresh_inventory(instance)
     if command == "setup":
         setup()
