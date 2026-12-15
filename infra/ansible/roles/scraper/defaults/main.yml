@@ -1,3 +1,5 @@
 ---
 scraper_root: /srv/quotes-scraper
 scraper_source_dir: "{{ playbook_dir }}/../../.."
+scraper_backend_subnet: "{{ lookup('env', 'SCRAPER_BACKEND_SUBNET') | default('172.30.88.0/24', true) }}"
+scraper_outbound_subnet: "{{ lookup('env', 'SCRAPER_OUTBOUND_SUBNET') | default('172.30.89.0/24', true) }}"

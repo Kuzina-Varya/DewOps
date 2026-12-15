@@ -54,7 +54,13 @@ services:
 networks:
   backend:
     internal: true
+    ipam:
+      config:
+        - subnet: ${SCRAPER_BACKEND_SUBNET:-172.30.88.0/24}
   outbound:
+    ipam:
+      config:
+        - subnet: ${SCRAPER_OUTBOUND_SUBNET:-172.30.89.0/24}
 
 volumes:
   redis-data:

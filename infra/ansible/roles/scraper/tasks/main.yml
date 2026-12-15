@@ -49,6 +49,44 @@
   loop: [compose.yaml, redis.conf, nginx.conf]
   notify: Build and apply scraper stack
 
+- name: Persist the project network allocation
+  ansible.builtin.copy:
+    dest: "{{ scraper_root }}/.env"
+    content: |
+      SCRAPER_BACKEND_SUBNET={{ scraper_backend_subnet }}
+      SCRAPER_OUTBOUND_SUBNET={{ scraper_outbound_subnet }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Build and apply scraper stack
+
+- name: Read the desired Compose network configuration
+  ansible.builtin.command:
+    argv: [docker, compose, --project-directory, "{{ scraper_root }}", config, --format, json]
+  register: scraper_desired_networks
+  changed_when: false
+
+- name: Inspect the existing project networks
+  ansible.builtin.command:
+    argv: [docker, network, inspect, quotes-scraper_backend, quotes-scraper_outbound]
+  register: scraper_existing_networks
+  changed_when: false
+  failed_when: scraper_existing_networks.rc not in [0, 1]
+
+- name: Recreate changed networks without removing Redis data or result files
+  community.docker.docker_compose_v2:
+    project_src: "{{ scraper_root }}"
+    state: absent
+    remove_volumes: false
+  when:
+    - scraper_existing_networks.stdout | from_json | length > 0
+    - >-
+      (scraper_existing_networks.stdout | from_json
+      | map(attribute='IPAM.Config') | flatten | map(attribute='Subnet') | list | sort) !=
+      ((scraper_desired_networks.stdout | from_json).networks | dict2items
+      | map(attribute='value.ipam.config') | flatten | map(attribute='subnet') | list | sort)
+  notify: Build and apply scraper stack
+
 - name: Request a build if an interrupted deployment left no scraper image
   ansible.builtin.command:
     argv: [docker, image, inspect, 'quotes-scraper:lab3']
@@ -73,6 +111,7 @@
   ansible.builtin.uri:
     url: http://127.0.0.1/health
     use_proxy: false
+    timeout: 5
   register: scraper_health
   retries: 30
   delay: 2
