@@ -1,17 +1,87 @@
 SHELL := /bin/sh
 .DEFAULT_GOAL := setup
+
 PYTHON ?= python3
 VM_NAME ?= quotes-lab3
 VM_IP ?=
 URL ?= https://quotes.toscrape.com/scroll
+
 export VM_NAME VM_IP URL
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 export ANSIBLE_COLLECTIONS_PATH := $(CURDIR)/.lab/collections
 export ANSIBLE_HOST_KEY_CHECKING := True
+
 VENV := .lab/venv/bin
 EXAMPLE := infra/ansible/inventories/hosts.example.yml
 
-.PHONY: setup provision deploy run verify fault-test destroy ci install test check-node lint syntax compose-check idempotence ci-vm-host ci-vm recreate-test
+CLOUD := cloud
+FRONTEND := cloud/frontend
+SERVICE ?=
+
+.PHONY: install dev lint test deploy smoke logs clean cloud-setup
+.PHONY: setup provision run verify fault-test destroy ci
+.PHONY: check-node syntax compose-check idempotence
+.PHONY: ci-vm-host ci-vm recreate-test
+.PHONY: lab3-install lab3-test lab3-lint lab3-deploy
+
+
+# ==========================================
+# лабораторная работа 4
+# ==========================================
+
+install:
+	npm --prefix $(CLOUD) ci
+	npm --prefix $(FRONTEND) ci
+
+dev:
+	case "$(SERVICE)" in \
+		""|frontend) npm --prefix $(FRONTEND) run dev ;; \
+		api) npm --prefix $(CLOUD) run api:dev -- --test-scheduled ;; \
+		worker) npm --prefix $(CLOUD) run worker:dev ;; \
+		*) echo "Unknown service"; exit 1 ;; \
+	esac
+
+lint:
+	npm --prefix $(CLOUD) run typecheck
+	npm --prefix $(FRONTEND) run lint
+
+test:
+	npm --prefix $(CLOUD) test
+
+cloud-setup:
+	npm --prefix $(CLOUD) run db:migrate
+	npm --prefix $(CLOUD) run queue:setup
+
+deploy: lint
+	test -f $(CLOUD)/worker/.dev.vars
+	test -f $(CLOUD)/api/.dev.vars
+	test -f $(FRONTEND)/.vercel/project.json
+	npm --prefix $(FRONTEND) run build
+	cd $(CLOUD) && npm run worker:deploy -- --secrets-file worker/.dev.vars
+	cd $(CLOUD) && npm run api:deploy -- --secrets-file api/.dev.vars
+	cd $(FRONTEND) && npx vercel --prod
+
+smoke:
+	npm --prefix $(CLOUD) run smoke
+
+logs:
+	case "$(SERVICE)" in \
+		""|api) npm --prefix $(CLOUD) run api:logs ;; \
+		worker) npm --prefix $(CLOUD) run worker:logs ;; \
+		queue) npm --prefix $(CLOUD) run queue:logs ;; \
+		*) echo "Unknown service"; exit 1 ;; \
+	esac
+
+clean:
+	rm -rf $(FRONTEND)/dist
+	rm -rf $(CLOUD)/.wrangler
+	rm -rf $(CLOUD)/api/.wrangler
+	rm -rf $(CLOUD)/worker/.wrangler
+
+
+# ==========================================
+# лабораторная работа 3
+# ==========================================
 
 setup:
 	$(PYTHON) tools/lab.py setup
@@ -19,7 +89,7 @@ setup:
 provision: setup
 	$(PYTHON) tools/lab.py provision
 
-deploy: setup
+lab3-deploy: setup
 	$(PYTHON) tools/lab.py deploy
 
 run:
@@ -37,14 +107,14 @@ destroy:
 check-node:
 	$(PYTHON) tools/lab.py check-node
 
-install: check-node
+lab3-install: check-node
 	npm ci
 
-test: check-node
+lab3-test: check-node
 	npm test
 	$(PYTHON) -m unittest discover -s test -p '*_test.py'
 
-lint: setup
+lab3-lint: setup
 	$(VENV)/yamllint .
 	$(VENV)/ansible-lint
 
@@ -57,12 +127,11 @@ syntax: setup
 compose-check:
 	docker compose -f deploy/compose.yaml config --quiet
 
-ci: lint syntax compose-check install test
+ci: lab3-lint syntax compose-check lab3-install lab3-test
 
 idempotence: setup
 	$(PYTHON) tools/lab.py idempotence
 
-# GitHub-hosted Ubuntu runner preparation, never configuration of the target VM.
 ci-vm-host:
 	test -c /dev/kvm
 	sudo snap install multipass

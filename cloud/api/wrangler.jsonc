@@ -5,6 +5,15 @@
     "compatibility_date": "2026-12-15",
     "compatibility_flags": ["nodejs_compat"],
     "workers_dev": true,
+
+    "vars": {
+        "FRONTEND_ORIGIN": "https://dewops-frontend.vercel.app"
+    },
+
+    "triggers": {
+        "crons": ["*/15 * * * *"]
+    },
+
     "observability": {
         "enabled": true
     }
